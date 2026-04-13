@@ -1,0 +1,4 @@
+notebooks
+*.ckpt
+**/__pycache__
+**/**egg**
