@@ -1,11 +1,12 @@
 model:
+  dataset: marmousi
   type: "nn"
   alpha: 1
   beta: 0
   gamma: 0
   unlabeled_batch: 250
   labeled_batch: 10
-  n_epochs: 1500
+  n_epochs: 2000
   in_channels: 1
   unlabeled_limit: 10000
 
@@ -27,5 +28,5 @@ data:
 
 
 splits:
-  test: "splits/marmousi/test_idxs.npy"
-  train: "splits/marmousi/train_idxs.npy"
+  test: "splits/marmousi/test_idxs2.npy"
+  train: "splits/marmousi/train_idxs2.npy"

@@ -1,11 +1,12 @@
 model:
+  dataset: marmousi
   type: "pinn"
-  alpha: 1
-  beta: 0.2
-  gamma: 0.0002
+  alpha: 2.7
+  beta: 0.27
+  gamma: 0.03
   unlabeled_batch: 250
   labeled_batch: 10
-  n_epochs: 600
+  n_epochs: 800
   in_channels: 1
   unlabeled_limit: 10000
 
@@ -16,8 +17,8 @@ wavelet:
 
 
 data:
-  labeled_seismic_path: "data/marmousi/processed/marmousiSeismic15dbNoise.npy"
-  unlabeled_seismic_path: "data/marmousi/processed/marmousiSeismic15dbNoise.npy"
+  labeled_seismic_path: "data/marmousi/processed/marmousiSeismic15dbNoise0DegPhase.npy"
+  unlabeled_seismic_path: "data/marmousi/processed/marmousiSeismic15dbNoise0DegPhase.npy"
   labeled_impedance_path: "data/marmousi/processed/marmousiAcousticImpedance.npy"
   labeled_mask_path: "data/marmousi/processed/mask.npy"
   unlabeled_mask_path: "data/marmousi/processed/mask.npy"
@@ -27,5 +28,5 @@ data:
 
 
 splits:
-  test: "splits/marmousi/test_idxs.npy"
-  train: "splits/marmousi/train_idxs.npy"
+  test: "splits/marmousi/test_idxs2.npy"
+  train: "splits/marmousi/train_idxs2.npy"

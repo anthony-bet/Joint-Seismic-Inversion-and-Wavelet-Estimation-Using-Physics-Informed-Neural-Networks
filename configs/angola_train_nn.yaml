@@ -1,0 +1,30 @@
+model:
+  dataset: angola
+  type: "nn"
+  alpha: 1.0
+  beta: 0.0
+  gamma: 0.0
+  labeled_batch: 4
+  n_epochs: 2000
+  unlabeled_batch: 100
+  in_channels: 1
+  unlabeled_limit: null
+
+wavelet:
+  dt_s: 1
+  duration_s: 1
+
+data:
+  labeled_seismic_path: "data/angola/processed/labeled_seismic.npy"
+  unlabeled_seismic_path: "data/angola/processed/full_stack_seismic.npy"
+  labeled_impedance_path: "data/angola/processed/ai.npy"
+  labeled_mask_path: "data/angola/processed/wells_mask.npy"
+  unlabeled_mask_path: "data/angola/processed/seismic_mask.npy"
+  seismic_time_path: "data/angola/processed/seismic_time.npy"
+  wells_indexes_path: "data/angola/processed/wells_indexes.npy"
+  real_wavelet_path:
+
+
+splits:
+  test: "splits/angola/test_idxs.npy"
+  train: "splits/angola/train_idxs.npy"

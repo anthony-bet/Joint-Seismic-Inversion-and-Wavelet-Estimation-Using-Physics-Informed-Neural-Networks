@@ -1,0 +1,71 @@
+# Ablation: only lambda7 changes from the completed mnai4z3u run.
+data:
+  pair: C:\Users\anthony\Documents\mestrado\4d-pinn-seismic-inversion\data\Unisim26\processed\viewer_4d_20261119_131929_551660
+  vp_unit: m/s
+  time_convention: TWT
+  event_registration: learned
+  label_time_coordinate: baseline
+  xy_tolerance: 0.0001
+sampling:
+  dt_ms: 2.0
+wavelet:
+  duration_s: 0.2
+  reference_count: 8
+model:
+  width: 8
+  parameterization: base_delta
+  interval_fraction_limit: 0.25
+  delta_vp_fraction_limit: 0.5
+registration:
+  boundary_mode: zero_padding
+  max_shift_ms: 12.0
+  auxiliary_source: synthetic
+  ncc_window: 9
+inference:
+  time_shift_datum_ms: 0.0
+export:
+  segy: true
+training:
+  criterion: mae
+  cosine_weight: 0.01
+  weights:
+  - 1
+  - 1
+  - 1
+  - 1
+  - 0.01
+  - 1
+  - 0.0
+  - 1
+  - 0.1
+  delta_vp_scale_floor_m_s: 5.0
+  validation_delta_vp_weight: 1.0
+  difference_scale_floor_fraction: 0.01
+  epochs: 10000
+  max_minutes: 60
+  evaluate_test_after_training: true
+  lr: 0.0003
+  weight_decay: 0.0001
+  gradient_clip: 10.0
+  labeled_batch: 4
+  seismic_batch: 32
+  seed: 31
+  cpu_threads: 1
+  log_every_steps: 100
+  loss_balancing:
+    method: relobralo
+    warmup_steps: 64
+    update_every: 16
+    temperature: 0.5
+    alpha: 0.9
+    lookback_probability: 0.99
+    min_factor: 0.25
+    max_factor: 4.0
+wandb:
+  enabled: true
+  mode: online
+  entity: anthony-bet-universidade-federal-de-santa-catarina
+  project: 4d-pinn-seismic-inversion
+  image_every_epochs: 5
+  section_max_traces: 256
+  section_y: 7517385.0

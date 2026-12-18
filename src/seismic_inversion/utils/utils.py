@@ -115,22 +115,37 @@ def load_checkpoint(
     ckpt_dir = os.path.join(exp_path, "checkpoints")
     print(ckpt_dir)
 
+    # If ckpt is a numeric string (e.g. "50"), convert to int
+    if isinstance(ckpt, str) and ckpt.isdigit():
+        ckpt = int(ckpt)
+
     if isinstance(ckpt, str) and ckpt == "best":
         ckpt_path = os.path.join(ckpt_dir, "best.ckpt")
         if not os.path.exists(ckpt_path):
             raise FileNotFoundError(f"No best.ckpt found in {ckpt_dir}")
     elif isinstance(ckpt, int):
-        # search for a file that starts with epoch={ckpt:03d}_
-        prefix = f"epoch={ckpt:03d}_"
+        prefixes = [
+            f"epoch={ckpt:04d}_",
+            f"epoch={ckpt:03d}_",
+            f"epoch={ckpt}_",
+            f"epoch={ckpt:04d}.",
+            f"epoch={ckpt:03d}.",
+            f"epoch={ckpt}."
+        ]
         candidates = [
             f for f in os.listdir(ckpt_dir)
-            if f.startswith(prefix) and f.endswith(".ckpt")
+            if any(f.startswith(p) for p in prefixes) and f.endswith(".ckpt")
         ]
+        if not candidates:
+            candidates = [
+                f for f in os.listdir(ckpt_dir)
+                if f.endswith(".ckpt") and f"epoch={ckpt}" in f
+            ]
         if not candidates:
             raise FileNotFoundError(
                 f"No checkpoint for epoch {ckpt} found in {ckpt_dir}"
             )
-        # if multiple, just pick the first
+        # if multiple, just pick the first sorted match
         ckpt_path = os.path.join(ckpt_dir, sorted(candidates)[0])
     else:
         # treat as filename or full path
@@ -170,7 +185,7 @@ def load_checkpoint(
 
     print(
         f"[load_checkpoint] Loaded {ckpt_path} | "
-        f"epoch={info['epoch']} | val_loss={info['val_loss']}"
+        f"epoch={info['epoch']} | val_loss={info['val_loss']} | val_corr={info['corr']} | val_r2={info['r2']}"
     )
 
     return model, info
@@ -200,6 +215,7 @@ def load_experiment_metrics(exp_name, device="cpu"):
 def get_power_spectra(
     signal: Union[torch.Tensor, np.ndarray, list],
     dt: float,
+    nfft: int = None
 ) -> Tuple[torch.Tensor, torch.Tensor]:
 
     """
@@ -208,6 +224,8 @@ def get_power_spectra(
         signal (Union[torch.Tensor, np.ndarray, list]): The input signal.
             If not a torch.Tensor, it will be converted.
         dt (float): The sampling interval in seconds.
+        nfft (int) optional: signal size 
+
 
     Returns:
         Tuple[torch.Tensor, torch.Tensor]: A tuple containing:
@@ -218,7 +236,11 @@ def get_power_spectra(
     if not isinstance(signal, torch.Tensor):
         signal = torch.tensor(signal, dtype=torch.float32)
 
-    N = len(signal)
+    if nfft is not None:
+        N = nfft
+    else:
+        N = len(signal)
+
     if N % 2 == 0:
         N += 1  # Make even
     freqs = fft.rfftfreq(N, d=float(dt))
@@ -227,6 +249,51 @@ def get_power_spectra(
     power_spectrum[..., 1:-1] *= 2
 
     return freqs, power_spectrum
+
+
+def get_amplitude_spectra(
+    signal: Union[torch.Tensor, np.ndarray, list],
+    dt: float,
+    nfft: int = None
+) -> Tuple[torch.Tensor, torch.Tensor]:
+
+    """
+    Calculates the amplitude spectrum of a signal.
+    Args:
+        signal (Union[torch.Tensor, np.ndarray, list]): The input signal.
+            If not a torch.Tensor, it will be converted.
+        dt (float): The sampling interval in seconds.
+        nfft (int) optional: signal size 
+
+
+    Returns:
+        Tuple[torch.Tensor, torch.Tensor]: A tuple containing:
+            - freqs (torch.Tensor): The frequency bins.
+            - power_spectrum (torch.Tensor): The power for each frequency bin.
+    """
+
+    if not isinstance(signal, torch.Tensor):
+        signal = torch.tensor(signal, dtype=torch.float32)
+
+    if nfft is not None:
+        N = nfft
+    else:
+        N = len(signal)
+
+    if N % 2 == 0:
+        N += 1  # Make even
+    freqs = fft.rfftfreq(N, d=float(dt))
+
+    X = fft.rfft(signal, n=N, norm=None)
+
+    spectrum = torch.abs(X)
+    amplitudes = (spectrum / N)
+    amplitudes[..., 1:-1] *= 2
+
+    phase = torch.angle(X) + torch.pi
+
+    return freqs, amplitudes,phase
+
 
 
 @dataclass
@@ -241,6 +308,7 @@ class ExperimentConfig:
     model_n_epochs: int
     model_in_channels: int
     model_unlabeled_limit: int 
+    model_dataset: str
 
     # --- wavelet ---
     wavelet_dt_s: float
@@ -298,6 +366,7 @@ def update_config_dict(cfg):
     raw["model"]["n_epochs"] = cfg.model_n_epochs
     raw["model"]["in_channels"] = cfg.model_in_channels
     raw["model"]["unlabeled_limit"] = cfg.model_unlabeled_limit
+    raw["model"]["dataset"] = cfg.model_dataset
 
     # WAVELET
     raw["wavelet"]["dt_s"] = cfg.wavelet_dt_s
@@ -328,6 +397,7 @@ def update_config_dict(cfg):
 
 
 def load_config(path: str) -> ExperimentConfig:
+
     """
     Loads a YAML experiment config file and returns a single flattened dataclass.
     """
@@ -344,6 +414,7 @@ def load_config(path: str) -> ExperimentConfig:
         model_n_epochs=raw["model"]["n_epochs"],
         model_in_channels=raw["model"]["in_channels"],
         model_unlabeled_limit=raw["model"]["unlabeled_limit"],
+        model_dataset=raw["model"].get("dataset", "marmousi"),
 
         wavelet_dt_s=raw["wavelet"]["dt_s"],
         wavelet_duration_s=raw["wavelet"]["duration_s"],
@@ -362,3 +433,66 @@ def load_config(path: str) -> ExperimentConfig:
 
         config=raw,
     )
+
+
+
+def inspect_loss_gradients(loss_dict, shared_params):
+    """
+    Mede a norma dos gradientes de cada loss não escalada
+    em relação aos parâmetros compartilhados.
+
+    loss_dict:
+        {
+            "seismic": L_seismic,
+            "physics": L_physics,
+            "well": L_well
+        }
+
+    shared_params:
+        lista de parâmetros em relação aos quais os gradientes serão medidos
+    """
+
+    grad_norms = {}
+
+    for name, loss_i in loss_dict.items():
+
+        grads = torch.autograd.grad(
+            outputs=loss_i,
+            inputs=shared_params,
+            retain_graph=True,
+            create_graph=False,
+            allow_unused=True
+        )
+
+        grads = [g.detach() for g in grads if g is not None]
+
+        if len(grads) == 0:
+            grad_norm = torch.tensor(0.0, device=loss_i.device)
+        else:
+            grad_norm = torch.norm(
+                torch.cat([g.reshape(-1) for g in grads]),
+                p=2
+            )
+
+        grad_norms[name] = grad_norm.item()
+
+    return grad_norms
+
+def save_gradients(exp_path, epoch, gradients):
+    """
+    Saves the measured gradients to a CSV file in the root 
+    of the experiment.
+    """
+    os.makedirs(exp_path, exist_ok=True)
+    file_path = os.path.join(exp_path, "gradients.csv")
+    write_header = not os.path.exists(file_path)
+    
+    with open(file_path, "a", newline="") as f:
+        writer = csv.writer(f)
+        keys = list(gradients.keys())
+        if write_header:
+            headers = ["epoch"] + keys
+            writer.writerow(headers)
+        
+        row = [epoch] + [gradients[k] for k in keys]
+        writer.writerow(row)

@@ -1,10 +1,5 @@
 import torch
-from torch.nn.functional import conv1d
 from torch import nn, optim
-import matplotlib.pyplot as plt
-from torch.optim.lr_scheduler import CosineAnnealingWarmRestarts
-
-
 
 def gaussian_kernel1d(kernel_size: int, sigma: float,
                       out_channels: int,
@@ -22,21 +17,28 @@ def gaussian_kernel1d(kernel_size: int, sigma: float,
     kernel = kernel.view(1, 1, -1).expand(out_channels, in_channels, -1)
 
     return kernel
-class BiasOnlyLayer(nn.Module):
-    def __init__(self, out_features):
-        super().__init__()
-        self.bias = nn.Parameter(torch.ones(out_features)*50)  # Learnable bias
 
-    def forward(self, x):
-        return self.bias  # Always returns the bias
+
+class _XavierLazyLinear(nn.LazyLinear):
+    """Infer flattened feature size on first use, preserving Xavier initialization."""
+
+    def reset_parameters(self):
+        super().reset_parameters()
+        if not self.has_uninitialized_params() and self.in_features > 0:
+            nn.init.xavier_uniform_(self.weight)
 
 
 class InverseModel(nn.Module):
+    """Infer the wavelet head's input size from the first batch or checkpoint.
+
+    Each PINN instance then expects that same feature shape.
+    """
+
     def __init__(self, in_channels, model, wavelet_output = 10, nonlinearity="tanh"):
         super(InverseModel, self).__init__()
         self.in_channels = in_channels
         self.activation =  nn.ReLU() if nonlinearity=="relu" else nn.Tanh()
-        self.phase = nn.Parameter(torch.tensor(0, dtype=torch.float), requires_grad=True)
+        self.phase = nn.Parameter(torch.tensor(1, dtype=torch.float), requires_grad=True)
         self.kerel_sigma = nn.Parameter(torch.tensor(1, dtype=torch.float), requires_grad=True)
         
         self.model = model
@@ -97,7 +99,6 @@ class InverseModel(nn.Module):
                           batch_first=True,
                           bidirectional=True)
 
-
         self.cnn_out = nn.Sequential(self.activation,
                                      nn.Conv1d(in_channels=16,
                                                out_channels=8,
@@ -130,11 +131,11 @@ class InverseModel(nn.Module):
                               bidirectional=True)
         self.out = nn.Linear(in_features=16, out_features=self.in_channels)
 
-
         if self.model=='pinn':
             self.wavelet_net = nn.Sequential(
                                         nn.Flatten(),
-                                        nn.Linear(in_features=16*950,out_features=500),
+                                        # Infer channels * samples from the shared representation.
+                                        _XavierLazyLinear(out_features=500),
                                         nn.ReLU(),
                                         nn.Dropout(p=0.3),
                                         nn.Linear(in_features=500,out_features=100),
@@ -142,26 +143,7 @@ class InverseModel(nn.Module):
                                         nn.Dropout(p=0.3),
                                         nn.Linear(in_features=100,out_features=self.wavelet_output),
                                         nn.ReLU(),)
-
-            # self.wavelet_net = nn.Sequential(
-            #                             self.activation,
-            #                             nn.Conv1d(in_channels=16, out_channels=self.in_channels, kernel_size=5),
-            #                             nn.AdaptiveAvgPool1d(15200),
-            #                             nn.ReLU(),
-            #                             nn.Linear(in_features=15200,out_features=self.wavelet_output*16),
-            #                             nn.ReLU(),
-            #                             nn.Dropout(p=0.3),
-            #                             nn.Linear(in_features=self.wavelet_output*16,out_features=self.wavelet_output*8),
-            #                             nn.ReLU(),
-            #                             nn.Dropout(p=0.3),
-            #                             nn.Linear(in_features=self.wavelet_output*8,out_features=self.wavelet_output*2),
-            #                             nn.ReLU(),
-            #                             nn.Dropout(p=0.3),
-            #                             nn.Linear(in_features=self.wavelet_output*2,out_features=self.wavelet_output),
-            #                             nn.ReLU(),)
-
-        self.optimizer = optim.Adam(self.parameters(), 0.001, weight_decay=1e-4)
-        # self.scheduler = CosineAnnealingWarmRestarts(self.optimizer, T_0=10, T_mult=2, eta_min=0.00001)
+        self.optimizer = optim.Adam(self.parameters(), 3e-4, weight_decay=1e-4)
 
         for m in self.modules():
             if isinstance(m, nn.Conv1d) or isinstance(m, nn.ConvTranspose1d):
@@ -170,16 +152,8 @@ class InverseModel(nn.Module):
             elif isinstance(m, nn.GroupNorm):
                 m.weight.data.fill_(1)
                 m.bias.data.zero_()
-            elif isinstance(m, nn.Linear):
-                # m.bias.data.zero_()
+            elif isinstance(m, nn.Linear) and not isinstance(m, nn.LazyLinear):
                 nn.init.xavier_uniform_(m.weight.data)
-                
-   
-    def init_weights(self, module):
-        if isinstance(module, nn.Linear):
-            nn.init.kaiming_uniform_(module.weight, nonlinearity='relu')
-            nn.init.zeros_(module.bias)
-
 
     def forward(self, x):
         cnn_out1 = self.cnn1(x)
@@ -187,12 +161,12 @@ class InverseModel(nn.Module):
         cnn_out3 = self.cnn3(x)
         cnn_out = self.cnn(torch.cat((cnn_out1,cnn_out2,cnn_out3),dim=1))
 
-
         tmp_x = x.transpose(-1, -2)
         rnn_out, _ = self.gru(tmp_x)
         rnn_out = rnn_out.transpose(-1, -2)
 
         x = rnn_out + cnn_out
+        self.last_shared_representation = x
     
         # impedance inversion head
         x_ = self.cnn_out(x)
@@ -209,8 +183,7 @@ class InverseModel(nn.Module):
             kernel = gaussian_kernel1d(kernel_size,self.kerel_sigma,
                                     wavelet.shape[1],wavelet.shape[1],
                                         wavelet.device)
-            
-            
+
             wavelet = torch.conv1d(wavelet, kernel, padding='same')
 
             w_shape = wavelet.shape
@@ -219,5 +192,4 @@ class InverseModel(nn.Module):
             return x_, [wavelet, self.phase, self.kerel_sigma]
         elif self.model=='nn':
             return x_, [None, None, None]
-
 

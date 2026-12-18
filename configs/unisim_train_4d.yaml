@@ -1,0 +1,60 @@
+# Set the single paired viewer export directory. Paths relative to cwd.
+data:
+  pair: data/Unisim26/processed/EXPORT_PAIR # pasta única gerada pelo viewer; curvas Vp em m/s
+  vp_unit: m/s
+  time_convention: TWT
+  event_registration: learned # original monitor; the network learns its time map
+  label_time_coordinate: baseline # both Vp labels already on baseline TWT
+  xy_tolerance: 0.0001
+sampling:
+  dt_ms: 2.0
+wavelet:
+  duration_s: 0.2
+  reference_count: 8 # fixed, evenly spaced eligible TRAIN seismic traces; saved in checkpoint
+model:
+  width: 8
+  parameterization: base_delta
+  interval_fraction_limit: 0.25 # |delta_t| <= 0.25*dt before the cumulative cap
+  delta_vp_fraction_limit: 0.5 # signed delta Vp, positive producer Vp
+registration:
+  boundary_mode: zero_padding # internal zero context; keep the complete viewer window
+  max_shift_ms: 12.0 # initial numerical bound, not measured from reference shifts
+  auxiliary_source: observed # observed, synthetic, off; compare in equal pilots
+  ncc_window: 9 # local signed correlation, odd sample count
+export:
+  segy: true # after regional inference; requires the original baseline SEG-Y
+inference:
+  time_shift_datum_ms: 0.0 # S[0]=0 at unchanged upper context; no ROI resets
+training:
+  criterion: mae # mae or mse; applies to property, seismic amplitude and L6
+  cosine_weight: 0.01 # added to each scaled seismic amplitude term (L3,L4)
+  weights: [1, 1, 1, 1, 0.01, 1, 1, 1, 0.1] # L1..L9; initial priorities, not tuned
+  delta_vp_scale_floor_m_s: 5.0
+  validation_delta_vp_weight: 1.0
+  loss_balancing:
+    method: relobralo
+    warmup_steps: 64
+    update_every: 16
+    temperature: 0.5
+    alpha: 0.9
+    lookback_probability: 0.99
+    min_factor: 0.25
+    max_factor: 4.0
+  difference_scale_floor_fraction: 0.01 # L7 scale >= 1% of training seismic std
+  epochs: 10000
+  max_minutes: 60 # training loop budget; setup/evaluation/checkpoint IO add overhead
+  lr: 0.0003
+  weight_decay: 0.0001
+  gradient_clip: 10.0
+  labeled_batch: 4
+  seismic_batch: 32
+  seed: 31
+  cpu_threads: 1
+wandb:
+  enabled: true
+  mode: online # offline for smoke runs, disabled by enabled: false
+  entity: anthony-bet-universidade-federal-de-santa-catarina
+  project: 4d-pinn-seismic-inversion
+  image_every_epochs: 5 # also log epoch 1 and the best checkpoint at the end
+  section_max_traces: 256
+  section_y: 7517385.0 # fixed Y coordinate for the next X-TWT (XZ in time) diagnostics

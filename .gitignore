@@ -2,3 +2,7 @@ notebooks
 *.ckpt
 **/__pycache__
 **/**egg**
+data/*
+runs/*
+docs/*
+wandb/*

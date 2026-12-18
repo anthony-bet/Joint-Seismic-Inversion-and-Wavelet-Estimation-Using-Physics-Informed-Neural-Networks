@@ -67,7 +67,6 @@ def run_inferences_pinn(exp: str, mode: str, ckpt='best'):
     for seismic, impedance, mask in loader:
         predicted_impedance, wavelet_params = inverse_net(seismic)
 
-
         envelope = wavelet_params[0]
         phase = wavelet_params[1]
         sigma = wavelet_params[2]
@@ -128,15 +127,15 @@ def run_inferences_pinn(exp: str, mode: str, ckpt='best'):
             freqs.cpu(), phase.cpu())
 
 @torch.no_grad()
-def run_inferences_nn(exp: str):
+def run_inferences_nn(exp: str, mode='unlabeled', ckpt='best'):
 
-    inverse_net, experiment = load_checkpoint(exp,ckpt='best')
+    inverse_net, experiment = load_checkpoint(exp, ckpt=ckpt)
     inverse_net.eval()
 
     config: ExperimentConfig = experiment["config"]
 
 
-    unlabeled_loader, seismic_normalizarion =  create_unlabeled_inference_loader(
+    unlabeled_loader, seismic_normalization =  create_unlabeled_inference_loader(
                                                 config.data_unlabeled_seismic_path,
                                                 config.data_unlabeled_mask_path,
                                                 config.model_unlabeled_batch)
@@ -149,11 +148,17 @@ def run_inferences_nn(exp: str):
                                                 config.data_unlabeled_mask_path,
                                                 config.model_labeled_batch)
 
+    if mode=='unlabeled':
+        loader = unlabeled_loader
+    elif mode=='labeled':
+        loader = labeled_loader
+
+
     all_predicted_impedance = []
     all_impedace = []
     masks = []
 
-    for seismic, impedance, mask in labeled_loader:
+    for seismic, impedance, mask in loader:
         predicted_impedance, _ = inverse_net(seismic)
 
       
@@ -161,9 +166,10 @@ def run_inferences_nn(exp: str):
             predicted_impedance
         )
 
-        impedance = impedance_normalization.unnormalize(
-            impedance
-        )
+        if mode=='labeled':
+            impedance = impedance_normalization.unnormalize(
+                impedance
+            )
 
 
         all_predicted_impedance.append(predicted_impedance)

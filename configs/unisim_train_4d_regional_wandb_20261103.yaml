@@ -1,0 +1,42 @@
+data:
+  pair: C:\Users\anthony\Documents\mestrado\4d-pinn-seismic-inversion\data\Unisim26\processed\viewer_4d_20261103_172648_768904
+  vp_unit: m/s
+  time_convention: TWT
+  registered: true
+  xy_tolerance: 0.0001
+sampling:
+  dt_ms: 2.0
+wavelet:
+  duration_s: 0.2
+  reference_count: 8
+model:
+  width: 8
+  shift_log_limit: 0.5
+training:
+  criterion: mae
+  cosine_weight: 0.01
+  weights:
+  - 1.0
+  - 1.0
+  - 1.0
+  - 1.0
+  - 0.01
+  - 1.0
+  epochs: 10000
+  max_minutes: 60
+  lr: 0.0003
+  weight_decay: 0.0001
+  gradient_clip: 10.0
+  labeled_batch: 4
+  seismic_batch: 32
+  seed: 31
+  cpu_threads: 1
+  log_every_steps: 100
+wandb:
+  enabled: true
+  mode: online
+  entity: anthony-bet-universidade-federal-de-santa-catarina
+  project: 4d-pinn-seismic-inversion
+  image_every_epochs: 5
+  section_max_traces: 256
+  section_y: null
